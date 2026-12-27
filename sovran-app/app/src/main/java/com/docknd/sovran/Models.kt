@@ -25,7 +25,7 @@ object ModelStore{
  }
  fun sha(f:File):String{val d=MessageDigest.getInstance("SHA-256");f.inputStream().use{val b=ByteArray(1 shl 20);while(true){val r=it.read(b);if(r<0)break;d.update(b,0,r)}};return d.digest().joinToString(""){"%02x".format(it)}}
  fun importUri(ctx:Context,uri:Uri,onProgress:(String)->Unit):LocalModel{
-  var name="model.gguf";ctx.contentResolver.query(uri,null,null,null,null)?.use{c->if(c.moveToFirst()){val i=c.getColumnIndex(OpenableColumns.DISPLAY_NAME);if(i>=0)c.getString(i)?.let{name=it}}}}
+  var name="model.gguf";ctx.contentResolver.query(uri,null,null,null,null)?.use{c->if(c.moveToFirst()){val i=c.getColumnIndex(OpenableColumns.DISPLAY_NAME);if(i>=0)c.getString(i)?.let{name=it}}}
   name=safeName(name);require(name.endsWith(".gguf",true)||name.endsWith(".litertlm",true)){"Pick a .gguf or .litertlm file (got $name)"}
   val out=File(dir(ctx),name);val tmp=File(dir(ctx),"$name.part")
   val input=ctx.contentResolver.openInputStream(uri)?:error("Cannot open picked file")
