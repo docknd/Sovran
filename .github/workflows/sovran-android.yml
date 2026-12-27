@@ -1,0 +1,28 @@
+name: Sovran Android
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/sovran-sprint1]
+    paths: ['sovran-app/**','.github/workflows/sovran-android.yml']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Disk cleanup
+        run: |
+          df -h
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android/sdk/ndk /opt/ghc /usr/local/share/boost || true
+          df -h
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - name: Install SDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" || yes | sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Test and build
+        run: ./gradlew -p sovran-app testDebugUnitTest assembleDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sovran-debug-apk
+          path: sovran-app/app/build/outputs/apk/debug/app-debug.apk
