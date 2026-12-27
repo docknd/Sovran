@@ -23,15 +23,15 @@ object Vault {
  }
  fun put(ctx:Context,name:String,value:String){
   val prefs=ctx.getSharedPreferences("sovran_vault",Context.MODE_PRIVATE)
-  if(value.isEmpty()){prefs.edit().remove(name).apply();return}
+  if(value.isEmpty()){prefs.edit().remove(name).commit();return}
   val cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,key())
   val blob=cipher.iv+cipher.doFinal(value.toByteArray(Charsets.UTF_8))
-  prefs.edit().putString(name,Base64.encodeToString(blob,Base64.NO_WRAP)).apply()
+  check(prefs.edit().putString(name,Base64.encodeToString(blob,Base64.NO_WRAP)).commit()){"Vault write failed"}
  }
  fun get(ctx:Context,name:String):String{
   val raw=ctx.getSharedPreferences("sovran_vault",Context.MODE_PRIVATE).getString(name,null)?:return ""
   return runCatching{
-   val blob=Base64.decode(raw,Base64.NO_WRAP);val iv=blob.copyOfRange(0,12);val data=blob.copyOfRange(12,blob.size)
+   val blob=Base64.decode(raw,Base64.NO_WRAP);require(blob.size>12){"corrupt vault entry"};val iv=blob.copyOfRange(0,12);val data=blob.copyOfRange(12,blob.size)
    val cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.DECRYPT_MODE,key(),GCMParameterSpec(128,iv))
    String(cipher.doFinal(data),Charsets.UTF_8)}.getOrDefault("")
  }
