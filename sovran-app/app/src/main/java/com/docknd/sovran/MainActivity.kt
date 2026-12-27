@@ -94,7 +94,7 @@ class MainActivity:ComponentActivity(){
     Button(onClick={send(input)}){Text("Send")}
     Button(onClick={pressSpeak()}){Text("🎙 Speak")}
     Button(onClick={voice.stop();voice.stopSpeak();status="STOPPED"}){Text("STOP")}
-    Button(onClick={if(voice.wakeOn){voice.stopWake();status="Wake off"}else voice.startWake({pressSpeak()},{status=it})}){Text(if(voice.wakeOn)"Wake off" else "Hey Sovran"})}
+    Button(onClick={ if(voice.wakeOn){voice.stopWake();status="Wake off"} else {voice.startWake({pressSpeak()},{status=it})} }){ Text("Hey Sovran / Wake off") } }
    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){listOf("On-device","Ollama","Cloud").forEach{k->Button(onClick={providerKind=k;status="Provider: $k"}){Text(k)}}}
    Text("Try: 'time', 'battery', 'remember buy milk', 'timer 5', or ask your model.",style=MaterialTheme.typography.bodySmall)
   }
