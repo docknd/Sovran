@@ -14,6 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  @Query("SELECT * FROM audit ORDER BY id DESC LIMIT 200") suspend fun all():List<AuditItem>
  @Insert suspend fun insert(item:AuditItem)
  @Query("DELETE FROM audit") suspend fun clear()
+ @Query("DELETE FROM audit WHERE id NOT IN (SELECT id FROM audit ORDER BY id DESC LIMIT 500)") suspend fun prune()
 }
 @Database(entities=[MemoryItem::class,AuditItem::class],version=2,exportSchema=false)
 abstract class SovranDb:RoomDatabase(){
@@ -22,6 +23,8 @@ abstract class SovranDb:RoomDatabase(){
   .addCallback(object:Callback(){override fun onOpen(db:SupportSQLiteDatabase){db.execSQL("PRAGMA recursive_triggers = ON")}})
   .fallbackToDestructiveMigration().build() }
 }
+object Db{ @Volatile private var inst:SovranDb?=null
+ fun get(ctx:Context):SovranDb=inst?:synchronized(this){inst?:SovranDb.create(ctx.applicationContext).also{inst=it}} }
 object Audit{
- suspend fun log(ctx:Context,action:String,decision:String){runCatching{SovranDb.create(ctx).audit().insert(AuditItem(action=action.take(300),decision=decision))}}
+ suspend fun log(ctx:Context,action:String,decision:String){runCatching{val d=Db.get(ctx).audit();d.insert(AuditItem(action=scrub(action).take(300),decision=decision.take(80)));d.prune()}}
 }
