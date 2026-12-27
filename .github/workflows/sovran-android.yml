@@ -23,7 +23,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: {gradle-version: '8.13'}
       - name: Test and build
-        run: gradle -p sovran-app testDebugUnitTest assembleDebug --stacktrace
+        run: gradle -p sovran-app testDebugUnitTest lintDebug assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: Sovran-debug-apk
