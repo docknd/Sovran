@@ -1,13 +1,13 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose"); id("com.google.devtools.ksp") }
 android {
  namespace="com.docknd.sovran"; compileSdk=36
- defaultConfig { applicationId="com.docknd.sovran"; minSdk=26; targetSdk=36; versionCode=5; versionName="0.3.1"
+ defaultConfig { applicationId="com.docknd.sovran"; minSdk=26; targetSdk=36; versionCode=6; versionName="0.3.1"
    ndk { abiFilters += "arm64-v8a" } }
  buildTypes { release { isMinifyEnabled=false } }
  compileOptions { sourceCompatibility=JavaVersion.VERSION_17; targetCompatibility=JavaVersion.VERSION_17 }
  kotlinOptions { jvmTarget="17" }
  buildFeatures { compose=true }
- lint { abortOnError=false; checkReleaseBuilds=false }
+ lint { abortOnError=true; checkReleaseBuilds=true }
  packaging { jniLibs { useLegacyPackaging=false } }
 }
 dependencies {
