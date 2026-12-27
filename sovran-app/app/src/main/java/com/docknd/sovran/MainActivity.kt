@@ -37,7 +37,7 @@ class MainActivity:ComponentActivity(){
 @Composable fun SovranApp(){
  val ctx=LocalContext.current;val scope=rememberCoroutineScope();val voice=remember{VoiceEngine(ctx)}
  var tab by remember{mutableStateOf("Chat")};var input by remember{mutableStateOf("")}
- var status by remember{mutableStateOf("Sovran v0.3.1.1 — device proof pending")}
+ var status by remember{mutableStateOf("Sovran v0.3.1 — device proof pending")}
  var providerKind by remember{mutableStateOf("On-device")}
  val messages=remember{mutableStateListOf(ChatMessage("assistant","Sovran v0.3.1. Import a GGUF/LiteRT model in Models, or use Ollama/cloud. Press 🎙 to talk."))}
  var models by remember{mutableStateOf(ModelStore.list(ctx))}
@@ -63,7 +63,7 @@ class MainActivity:ComponentActivity(){
   val instant=when{
    low.contains("time")&&low.length<30->"Time: "+SimpleDateFormat("HH:mm, EEEE d MMMM",Locale.UK).format(Date())
    low.contains("battery")->"Battery: "+(ctx.getSystemService(BatteryManager::class.java)?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)?:"?")+"%"
-   low.startsWith("remember ")->{val t=q.drop(9);scope.launch{SovranDb.create(ctx).memory().insert(MemoryItem(text=t))};"Saved to memory: $t"}
+   low.startsWith("remember ")->{val t=q.drop(9);scope.launch{Db.get(ctx).memory().insert(MemoryItem(text=t))};"Saved to memory: $t"}
    low.contains("torch on")||low.contains("flashlight on")->{runCatching{val cm=ctx.getSystemService(CameraManager::class.java);cm.setTorchMode(cm.cameraIdList[0],true)};"Torch on"}
    low.contains("torch off")||low.contains("flashlight off")->{runCatching{val cm=ctx.getSystemService(CameraManager::class.java);cm.setTorchMode(cm.cameraIdList[0],false)};"Torch off"}
    low.startsWith("timer ")->{val mins=low.filter{it.isDigit()}.toIntOrNull()?:1;runCatching{ctx.startActivity(Intent(AlarmClock.ACTION_SET_TIMER).putExtra(AlarmClock.EXTRA_LENGTH,mins*60).putExtra(AlarmClock.EXTRA_SKIP_UI,false))};"Timer $mins min — confirm in Clock app"}
@@ -88,7 +88,7 @@ class MainActivity:ComponentActivity(){
   Text("◉ Sovran",style=MaterialTheme.typography.headlineLarge)
   Text(status,style=MaterialTheme.typography.bodySmall)
   Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
-   listOf("Chat","Models","Browser","Memory","Control","Vault","Status").forEach{t->Button(onClick={tab=t;if(t=="Memory")scope.launch{memory=SovranDb.create(ctx).memory().all();audit=SovranDb.create(ctx).audit().all()}},contentPadding=PaddingValues(horizontal=10.dp,vertical=2.dp)){Text(t,style=MaterialTheme.typography.labelSmall)}}}
+   listOf("Chat","Models","Browser","Memory","Control","Vault","Status").forEach{t->Button(onClick={tab=t;if(t=="Memory")scope.launch{memory=Db.get(ctx).memory().all();audit=Db.get(ctx).audit().all()}},contentPadding=PaddingValues(horizontal=10.dp,vertical=2.dp)){Text(t,style=MaterialTheme.typography.labelSmall)}}}
   Spacer(Modifier.height(8.dp))
   when(tab){
   "Chat"->{
@@ -123,8 +123,8 @@ class MainActivity:ComponentActivity(){
   "Memory"->LazyColumn(Modifier.weight(1f)){
    item{Text("Memory (on-device only)",style=MaterialTheme.typography.titleLarge)
    OutlinedTextField(memInput,{memInput=it},Modifier.fillMaxWidth(),label={Text("Remember this")})
-   Button(onClick={scope.launch{SovranDb.create(ctx).memory().insert(MemoryItem(text=memInput));memInput="";memory=SovranDb.create(ctx).memory().all()}}){Text("Save memory")}}
-   items(memory){m->Row{Text(m.text,Modifier.weight(1f));Button(onClick={scope.launch{SovranDb.create(ctx).memory().delete(m.id);memory=SovranDb.create(ctx).memory().all()}}){Text("Delete")}}}
+   Button(onClick={scope.launch{Db.get(ctx).memory().insert(MemoryItem(text=memInput));memInput="";memory=Db.get(ctx).memory().all()}}){Text("Save memory")}}
+   items(memory){m->Row{Text(m.text,Modifier.weight(1f));Button(onClick={scope.launch{Db.get(ctx).memory().delete(m.id);memory=Db.get(ctx).memory().all()}}){Text("Delete")}}}
    item{Text("Audit log",style=MaterialTheme.typography.titleLarge)}
    items(audit){a->Text("${a.decision} • ${a.action}",style=MaterialTheme.typography.bodySmall)}}
   "Control"->LazyColumn(Modifier.weight(1f)){item{
@@ -142,16 +142,16 @@ class MainActivity:ComponentActivity(){
    Text("Controls on screen (every tap/type needs your approval; sensitive apps/passwords refused):",style=MaterialTheme.typography.titleMedium)
    OutlinedTextField(typeText,{typeText=it},Modifier.fillMaxWidth(),label={Text("Text to type into a field below")})
    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-    Button(onClick={pendingControl="Scroll down in ${ScreenState.pkg}" to {ScreenState.service?.scroll(true)?:"Accessibility not enabled"}}){Text("Scroll ↓")}
-    Button(onClick={pendingControl="Scroll up in ${ScreenState.pkg}" to {ScreenState.service?.scroll(false)?:"Accessibility not enabled"}}){Text("Scroll ↑")}}
+    Button(onClick={pendingControl="Scroll down in ${ScreenState.pkg}" to {ScreenState.service?.scroll(true,ScreenState.pkg,ScreenState.windowId)?:"Accessibility not enabled"}}){Text("Scroll ↓")}
+    Button(onClick={pendingControl="Scroll up in ${ScreenState.pkg}" to {ScreenState.service?.scroll(false,ScreenState.pkg,ScreenState.windowId)?:"Accessibility not enabled"}}){Text("Scroll ↑")}}
    elements.forEach{el->Row(Modifier.fillMaxWidth()){
     Text("${if(el.editable)"✎" else "👆"} ${el.label}${if(el.password)" (password — refused)" else ""}",Modifier.weight(1f))
-    if(el.clickable)Button(onClick={pendingControl="Tap '${el.label}' in ${ScreenState.pkg}" to {ScreenState.service?.tapElement(el.id,el.label)?:"Accessibility not enabled"}}){Text("Tap…")}
-    if(el.editable&&!el.password)Button(onClick={pendingControl="Type ${typeText.length} chars into '${el.label}'" to {ScreenState.service?.typeInto(el.id,typeText,el.label)?:"Accessibility not enabled"}}){Text("Type…")}}}
-   Spacer(Modifier.height(8.dp));Text("Wireless ADB: discovery only — pairing/AppFunctions execution not yet implemented (EXECUTE_APP_FUNCTIONS is system-only).")
+    if(el.clickable&&!el.password)Button(onClick={pendingControl="Tap '${el.label}' in ${ScreenState.pkg}" to {ScreenState.service?.tapElement(el.id,el.label,el.identity)?:"Accessibility not enabled"}}){Text("Tap…")}
+    if(el.editable&&!el.password)Button(onClick={pendingControl="Type ${typeText.length} chars into '${el.label}'" to {ScreenState.service?.typeInto(el.id,typeText,el.label,el.identity)?:"Accessibility not enabled"}}){Text("Type…")}}}
+   Spacer(Modifier.height(8.dp));Text("Wireless ADB: mDNS discovery only. Seeing a pairing/connect service is not pairing and not a connection — pairing/AppFunctions execution not yet implemented (EXECUTE_APP_FUNCTIONS is system-only).")
    var adb by remember{mutableStateOf("Not checked")}
    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-    Button(onClick={scope.launch{adb="Discovering on your Wi-Fi (6s)…";val found=AdbDiscovery.discover(ctx);adb=if(found.isEmpty())"No Wireless ADB service found. Enable Developer options > Wireless debugging, same Wi-Fi, then Discover again." else "Found:\n"+found.joinToString("\n")+"\nNext step (not yet in app): pair with the 6-digit code."}}){Text("Discover ADB")}
+    Button(onClick={scope.launch{adb="Discovering on your Wi-Fi (6s)…";val found=AdbDiscovery.discover(ctx);adb=if(found.isEmpty())"No Wireless ADB service found. Enable Developer options > Wireless debugging, same Wi-Fi, then Discover again." else "Found:\n"+found.joinToString("\n")+"\nDiscovery only: not paired, not connected. Next step (not yet in app): pair with the 6-digit code."}}){Text("Discover ADB")}
     Button(onClick={scope.launch{adb=AdbDiscovery.loopback()}}){Text("Check loopback")}}
    Text(adb)
    Spacer(Modifier.height(8.dp));Text("Calls: prepare-only. Sandbox (Linux/PRoot): grey, not in v0.3 — GPL/size decision pending.")
