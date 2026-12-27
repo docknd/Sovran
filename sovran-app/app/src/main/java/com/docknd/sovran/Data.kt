@@ -19,7 +19,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 @Database(entities=[MemoryItem::class,AuditItem::class],version=2,exportSchema=false)
 abstract class SovranDb:RoomDatabase(){
  abstract fun memory():MemoryDao; abstract fun audit():AuditDao
- companion object{ fun create(ctx:Context)=Room.databaseBuilder(ctx,SovranDb::class.java,"sovran.db")
+ companion object{ /** Only Db.get() may call this — one shared instance. */ internal fun create(ctx:Context)=Room.databaseBuilder(ctx,SovranDb::class.java,"sovran.db")
   .addCallback(object:Callback(){override fun onOpen(db:SupportSQLiteDatabase){db.execSQL("PRAGMA recursive_triggers = ON")}})
   .fallbackToDestructiveMigration().build() }
 }
