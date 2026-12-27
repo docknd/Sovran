@@ -4,7 +4,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 data class ChatMessage(val role:String,val text:String)
 interface ModelProvider{val name:String;suspend fun chat(messages:List<ChatMessage>):String}
-fun esc(s:String)=JSONObject.quote(s).removeSurrounding("\"")
+fun esc(s:String)=s.replace("\\","\\\\").replace("\"","\\\"").replace("\n","\\n").replace("\r","\\r").replace("\t","\\t")
 fun chatJson(model:String,messages:List<ChatMessage>):String{
  val msgs=messages.joinToString(","){"{\"role\":\"${it.role}\",\"content\":\"${esc(it.text)}\"}"}
  return "{\"model\":\"${esc(model)}\",\"stream\":false,\"messages\":[$msgs]}"
