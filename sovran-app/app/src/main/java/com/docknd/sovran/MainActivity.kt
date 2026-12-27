@@ -204,7 +204,7 @@ class MainActivity:ComponentActivity(){
   OutlinedTextField(site,{site=it},Modifier.fillMaxWidth(),label={Text("Site (e.g. example.com)")})
   OutlinedTextField(alias,{alias=it},Modifier.fillMaxWidth(),label={Text("Email alias you control (optional)")})
   Button(onClick={PersonaStore.create(ctx,site,alias)
-   .onSuccess{personas=PersonaStore.list(ctx);onStatus("Persona created for ${it.site}");scope.launch{Audit.log(ctx,"persona create ${it.site}","ALLOW"))}}
+   .onSuccess{personas=PersonaStore.list(ctx);onStatus("Persona created for ${it.site}");scope.launch{Audit.log(ctx,"persona create ${it.site}","ALLOW")}}
    .onFailure{onStatus(it.message?:"Persona failed")}}){Text("Create persona")}
   Spacer(Modifier.height(8.dp));Text("Your personas:")}
   items(personas){p->Column(Modifier.padding(vertical=6.dp)){
