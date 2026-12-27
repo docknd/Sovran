@@ -31,15 +31,65 @@ class CapsuleService:Service(){
  }
  override fun onDestroy(){view?.let{runCatching{wm?.removeView(it)}};view=null;super.onDestroy()}
 }
-object ScreenState{ @Volatile var text="Accessibility not enabled yet"; @Volatile var pkg="" }
+data class ScreenElement(val id:Int,val label:String,val clickable:Boolean,val editable:Boolean,val password:Boolean)
+object ScreenState{
+ @Volatile var text="Accessibility not enabled yet"; @Volatile var pkg=""
+ @Volatile var elements:List<ScreenElement>=emptyList()
+ @Volatile var service:SovranAccessibilityService?=null
+}
 class SovranAccessibilityService:AccessibilityService(){
- override fun onServiceConnected(){ScreenState.text="Accessibility connected. Open another app, then return to Sovran > Control > Read screen."}
+ override fun onServiceConnected(){ScreenState.service=this;ScreenState.text="Accessibility connected. Open another app, then return to Sovran > Control > Read screen."}
+ override fun onDestroy(){if(ScreenState.service===this)ScreenState.service=null;super.onDestroy()}
+ /** Gated tap: caller must have user approval first. Re-checks sensitive app + label here. */
+ fun tapElement(id:Int):String{
+  if(SafetyGate.check(ScreenState.pkg)==Gate.REFUSE)return "Refused: sensitive app"
+  val node=findById(rootInActiveWindow,id,0)?:return "Element gone — refresh the screen list"
+  val label=(node.text?:node.contentDescription?:"").toString()
+  if(SafetyGate.check(label)==Gate.REFUSE)return "Refused: sensitive control"
+  return if(node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))"Tapped: ${label.ifBlank{"(unlabelled)"}}" else "Tap failed — element may not be clickable"
+ }
+ /** Gated type: never into password fields, never sensitive apps. Caller approves first. */
+ fun typeInto(id:Int,text:String):String{
+  if(SafetyGate.check(ScreenState.pkg)==Gate.REFUSE)return "Refused: sensitive app"
+  val node=findById(rootInActiveWindow,id,0)?:return "Field gone — refresh the screen list"
+  if(node.isPassword)return "Refused: Sovran never types into password fields"
+  val args=android.os.Bundle().apply{putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,text)}
+  return if(node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT,args))"Typed ${text.length} chars" else "Type failed — field may not be editable"
+ }
+ fun scroll(forward:Boolean):String{
+  if(SafetyGate.check(ScreenState.pkg)==Gate.REFUSE)return "Refused: sensitive app"
+  val root=rootInActiveWindow?:return "No active window"
+  val action=if(forward)android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+  fun tryScroll(n:android.view.accessibility.AccessibilityNodeInfo?,d:Int):Boolean{
+   if(n==null||d>12)return false
+   if(n.isScrollable&&n.performAction(action))return true
+   for(i in 0 until n.childCount)if(tryScroll(n.getChild(i),d+1))return true
+   return false}
+  return if(tryScroll(root,0))"Scrolled" else "Nothing scrollable found"
+ }
+ private fun findById(n:android.view.accessibility.AccessibilityNodeInfo?,id:Int,d:Int):android.view.accessibility.AccessibilityNodeInfo?{
+  if(n==null||d>12)return null
+  // ids are assigned in the same depth-first order as collect()
+  var counter=0;var found:android.view.accessibility.AccessibilityNodeInfo?=null
+  fun walk(x:android.view.accessibility.AccessibilityNodeInfo?,depth:Int){
+   if(x==null||depth>12||found!=null)return
+   val label=(x.text?:x.contentDescription?:"").toString().trim()
+   if((x.isClickable||x.isEditable)&&label.isNotBlank()){if(counter==id){found=x;return};counter++}
+   for(i in 0 until x.childCount)walk(x.getChild(i),depth+1)}
+  walk(n,0);return found
+ }
  override fun onAccessibilityEvent(e:AccessibilityEvent?){
   val root=rootInActiveWindow?:return;ScreenState.pkg=root.packageName?.toString()?:""
   if(SafetyGate.check(ScreenState.pkg)==Gate.REFUSE){ScreenState.text="Refused: sensitive app (${ScreenState.pkg}) — Sovran will not read or control it.";return}
-  val sb=StringBuilder()
-  fun walk(n:android.view.accessibility.AccessibilityNodeInfo?,d:Int){if(n==null||d>12||sb.length>4000)return;n.text?.let{sb.append(it).append('\n')};n.contentDescription?.let{sb.append(it).append('\n')};for(i in 0 until n.childCount)walk(n.getChild(i),d+1)}
-  walk(root,0);ScreenState.text=scrub(sb.toString()).ifBlank{"(screen has no readable text)"}
+  val sb=StringBuilder();val els=mutableListOf<ScreenElement>()
+  fun walk(n:android.view.accessibility.AccessibilityNodeInfo?,d:Int){if(n==null||d>12)return
+   val label=(n.text?:n.contentDescription?:"").toString().trim()
+   if(label.isNotBlank()&&sb.length<=4000)sb.append(if(n.isPassword)"[password field]" else label).append('\n')
+   if((n.isClickable||n.isEditable)&&label.isNotBlank()&&els.size<80)
+    els.add(ScreenElement(els.size,scrub(label).take(80),n.isClickable,n.isEditable,n.isPassword))
+   for(i in 0 until n.childCount)walk(n.getChild(i),d+1)}
+  walk(root,0);ScreenState.elements=els
+  ScreenState.text=scrub(sb.toString()).ifBlank{"(screen has no readable text)"}
  }
  override fun onInterrupt(){}
 }
