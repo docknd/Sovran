@@ -31,41 +31,95 @@ class CapsuleService:Service(){
  }
  override fun onDestroy(){view?.let{runCatching{wm?.removeView(it)}};view=null;super.onDestroy()}
 }
-data class ScreenElement(val id:Int,val label:String,val clickable:Boolean,val editable:Boolean,val password:Boolean)
+data class ScreenElement(val id:Int,val label:String,val clickable:Boolean,val editable:Boolean,val password:Boolean,val identity:String)
 object ScreenState{
  @Volatile var text="Accessibility not enabled yet"; @Volatile var pkg=""
  @Volatile var elements:List<ScreenElement> = emptyList()
  @Volatile var service:SovranAccessibilityService?=null
  @Volatile var updatedAt:Long=0
- fun clear(msg:String){text=msg;elements=emptyList();updatedAt=System.currentTimeMillis()}
+ @Volatile var windowId:Int=-1
+ @Volatile var hasPassword:Boolean=false
+ fun clear(msg:String){text=msg;elements=emptyList();hasPassword=false;windowId=-1;updatedAt=System.currentTimeMillis()}
 }
 class SovranAccessibilityService:AccessibilityService(){
  override fun onServiceConnected(){ScreenState.service=this;ScreenState.text="Accessibility connected. Open another app, then return to Sovran > Control > Read screen."}
  override fun onDestroy(){if(ScreenState.service===this)ScreenState.service=null;super.onDestroy()}
- /** Gated tap: caller must have user approval first. Re-checks sensitive app + label here. */
- fun tapElement(id:Int,expectedLabel:String=""):String{
-  if(System.currentTimeMillis()-ScreenState.updatedAt>30000)return "Screen snapshot is stale — Read screen again, then approve"
-  if(SafetyGate.check(ScreenState.pkg)==Gate.REFUSE)return "Refused: sensitive app"
-  val node=findById(rootInActiveWindow,id,0)?:return "Element gone — refresh the screen list"
-  val label=(node.text?:node.contentDescription?:"").toString()
-  if(expectedLabel.isNotBlank()&&scrub(label).take(80)!=expectedLabel)return "Screen changed since approval — nothing tapped. Read screen again"
-  if(SafetyGate.check(label)==Gate.REFUSE)return "Refused: sensitive control"
-  return if(node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))"Tapped: ${label.ifBlank{"(unlabelled)"}}" else "Tap failed — element may not be clickable"
+ private fun labelOf(n:android.view.accessibility.AccessibilityNodeInfo):String=
+  if(n.isPassword)"[password field]" else scrub((n.text?:n.contentDescription?:"").toString().trim()).take(80)
+ private fun identityOf(n:android.view.accessibility.AccessibilityNodeInfo):String{
+  val r=android.graphics.Rect();n.getBoundsInScreen(r)
+  return listOf(n.className?.toString()?:"",n.viewIdResourceName?:"",r.toShortString(),
+   n.isClickable.toString(),n.isEditable.toString(),n.isPassword.toString()).joinToString("|")
  }
- /** Gated type: never into password fields, never sensitive apps. Caller approves first. */
- fun typeInto(id:Int,text:String,expectedLabel:String=""):String{
-  if(System.currentTimeMillis()-ScreenState.updatedAt>30000)return "Screen snapshot is stale — Read screen again, then approve"
-  if(SafetyGate.check(ScreenState.pkg)==Gate.REFUSE)return "Refused: sensitive app"
-  val node=findById(rootInActiveWindow,id,0)?:return "Field gone — refresh the screen list"
-  if(node.isPassword)return "Refused: Sovran never types into password fields"
-  val flabel=(node.text?:node.contentDescription?:"").toString()
-  if(expectedLabel.isNotBlank()&&scrub(flabel).take(80)!=expectedLabel)return "Screen changed since approval — nothing typed. Read screen again"
+ private fun collect(root:android.view.accessibility.AccessibilityNodeInfo):List<android.view.accessibility.AccessibilityNodeInfo>{
+  val out=mutableListOf<android.view.accessibility.AccessibilityNodeInfo>()
+  fun walk(n:android.view.accessibility.AccessibilityNodeInfo?,d:Int){
+   if(n==null||d>12||out.size>=80)return
+   val raw=(n.text?:n.contentDescription?:"").toString().trim()
+   if((n.isClickable||n.isEditable)&&(raw.isNotBlank()||n.isPassword))out.add(n)
+   for(i in 0 until n.childCount)walk(n.getChild(i),d+1)}
+  walk(root,0);return out
+ }
+ private fun screenHasPassword(root:android.view.accessibility.AccessibilityNodeInfo):Boolean{
+  var found=false
+  fun walk(n:android.view.accessibility.AccessibilityNodeInfo?,d:Int){
+   if(n==null||d>12||found)return
+   if(n.isPassword){found=true;return}
+   for(i in 0 until n.childCount)walk(n.getChild(i),d+1)}
+  walk(root,0);return found
+ }
+ /** Revalidate snapshot freshness, active package/window, sensitive-app
+  *  policy, password presence and element identity immediately pre-action. */
+ /** Locate the exact snapshot window among interactive windows. Refuse
+  *  (null) if it is gone or ambiguous — never guess another window. */
+ private fun targetRoot(expectedPkg:String,expectedWindowId:Int):android.view.accessibility.AccessibilityNodeInfo?{
+  val candidates=mutableListOf<android.view.accessibility.AccessibilityNodeInfo>()
+  runCatching{windows}.getOrNull()?.forEach{w->w.root?.let{r->
+   if((r.packageName?.toString()?:"")==expectedPkg&&r.windowId==expectedWindowId)candidates.add(r)}}
+  rootInActiveWindow?.let{r->
+   if((r.packageName?.toString()?:"")==expectedPkg&&r.windowId==expectedWindowId&&
+      candidates.none{it.windowId==r.windowId})candidates.add(r)}
+  return if(candidates.size==1)candidates[0] else null
+ }
+ private fun validate(root:android.view.accessibility.AccessibilityNodeInfo?,
+                      node:android.view.accessibility.AccessibilityNodeInfo?=null,
+                      expectedLabel:String?=null,expectedIdentity:String?=null):String?{
+  if(root==null)return "Refused: no active window — nothing done"
+  return ControlPolicy.validate(
+   snapshotPkg=ScreenState.pkg,activePkg=root.packageName?.toString()?:"",
+   snapshotWindowId=ScreenState.windowId,activeWindowId=root.windowId,
+   updatedAt=ScreenState.updatedAt,now=System.currentTimeMillis(),
+   screenHasPassword=screenHasPassword(root),targetIsPassword=node?.isPassword?:false,
+   expectedLabel=expectedLabel,actualLabel=node?.let{labelOf(it)},
+   expectedIdentity=expectedIdentity,actualIdentity=node?.let{identityOf(it)})
+ }
+ /** Gated tap: caller approval first; service independently refuses
+  *  password nodes, sensitive/uncertain apps and changed screens. */
+ fun tapElement(id:Int,expectedLabel:String,expectedIdentity:String):String{
+  val root=targetRoot(ScreenState.pkg,ScreenState.windowId)?:return "Refused: target window gone or ambiguous — nothing tapped. Read screen again"
+  val node=collect(root).getOrNull(id)?:return "Element gone — refresh the screen list"
+  validate(root,node,expectedLabel,expectedIdentity)?.let{return it}
+  val label=labelOf(node)
+  if(SafetyGate.check(label)==Gate.REFUSE)return "Refused: sensitive control"
+  if(!node.isClickable)return "Refused: element is not clickable"
+  return if(node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK))"Tapped: $label" else "Tap failed — element may not be clickable"
+ }
+ /** Gated type: never into/near password fields, never sensitive apps. */
+ fun typeInto(id:Int,text:String,expectedLabel:String,expectedIdentity:String):String{
+  val root=targetRoot(ScreenState.pkg,ScreenState.windowId)?:return "Refused: target window gone or ambiguous — nothing typed. Read screen again"
+  val node=collect(root).getOrNull(id)?:return "Field gone — refresh the screen list"
+  validate(root,node,expectedLabel,expectedIdentity)?.let{return it}
+  if(!node.isEditable)return "Refused: field is not editable"
   val args=android.os.Bundle().apply{putCharSequence(android.view.accessibility.AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,text)}
   return if(node.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_SET_TEXT,args))"Typed ${text.length} chars" else "Type failed — field may not be editable"
  }
- fun scroll(forward:Boolean):String{
-  if(SafetyGate.check(ScreenState.pkg)==Gate.REFUSE)return "Refused: sensitive app"
-  val root=rootInActiveWindow?:return "No active window"
+ fun scroll(forward:Boolean,expectedPkg:String,expectedWindowId:Int):String{
+  val root=targetRoot(expectedPkg,expectedWindowId)?:return "Refused: target window gone or ambiguous — nothing scrolled. Read screen again"
+  // Scroll gets the same freshness/package/window/password checks as tap/type.
+  ControlPolicy.validate(snapshotPkg=expectedPkg,activePkg=root.packageName?.toString()?:"",
+   snapshotWindowId=expectedWindowId,activeWindowId=root.windowId,
+   updatedAt=ScreenState.updatedAt,now=System.currentTimeMillis(),
+   screenHasPassword=screenHasPassword(root))?.let{return it}
   val action=if(forward)android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
   fun tryScroll(n:android.view.accessibility.AccessibilityNodeInfo?,d:Int):Boolean{
    if(n==null||d>12)return false
@@ -74,28 +128,24 @@ class SovranAccessibilityService:AccessibilityService(){
    return false}
   return if(tryScroll(root,0))"Scrolled" else "Nothing scrollable found"
  }
- private fun findById(n:android.view.accessibility.AccessibilityNodeInfo?,id:Int,d:Int):android.view.accessibility.AccessibilityNodeInfo?{
-  if(n==null||d>12)return null
-  // ids are assigned in the same depth-first order as collect()
-  var counter=0;var found:android.view.accessibility.AccessibilityNodeInfo?=null
-  fun walk(x:android.view.accessibility.AccessibilityNodeInfo?,depth:Int){
-   if(x==null||depth>12||found!=null)return
-   val label=(x.text?:x.contentDescription?:"").toString().trim()
-   if((x.isClickable||x.isEditable)&&label.isNotBlank()){if(counter==id){found=x;return};counter++}
-   for(i in 0 until x.childCount)walk(x.getChild(i),depth+1)}
-  walk(n,0);return found
- }
  override fun onAccessibilityEvent(e:AccessibilityEvent?){
-  val root=rootInActiveWindow?:return;ScreenState.pkg=root.packageName?.toString()?:""
-  if(SafetyGate.check(ScreenState.pkg)==Gate.REFUSE){ScreenState.clear("Refused: sensitive app (${ScreenState.pkg}) — Sovran will not read or control it.");return}
-  val sb=StringBuilder();val els=mutableListOf<ScreenElement>()
+  val root=rootInActiveWindow?:return
+  val pkg=root.packageName?.toString()?:""
+  if(pkg==packageName)return // keep target snapshot while approving in Sovran; it ages and expires
+  ScreenState.pkg=pkg;ScreenState.windowId=root.windowId
+  ScreenState.hasPassword=screenHasPassword(root)
+  if(SensitiveAppPolicy.checkPackage(pkg)==Gate.REFUSE){
+   ScreenState.clear("Refused: sensitive or uncertain app ($pkg) — Sovran will not read or control it.")
+   ScreenState.pkg=pkg;return}
+  val sb=StringBuilder()
   fun walk(n:android.view.accessibility.AccessibilityNodeInfo?,d:Int){if(n==null||d>12)return
    val label=(n.text?:n.contentDescription?:"").toString().trim()
    if(label.isNotBlank()&&sb.length<=4000)sb.append(if(n.isPassword)"[password field]" else label).append('\n')
-   if((n.isClickable||n.isEditable)&&label.isNotBlank()&&els.size<80)
-    els.add(ScreenElement(els.size,scrub(label).take(80),n.isClickable,n.isEditable,n.isPassword))
    for(i in 0 until n.childCount)walk(n.getChild(i),d+1)}
-  walk(root,0);ScreenState.elements=els;ScreenState.updatedAt=System.currentTimeMillis()
+  walk(root,0)
+  ScreenState.elements=collect(root).mapIndexed{i,n->
+   ScreenElement(i,labelOf(n),n.isClickable,n.isEditable,n.isPassword,identityOf(n))}
+  ScreenState.updatedAt=System.currentTimeMillis()
   ScreenState.text=scrub(sb.toString()).ifBlank{"(screen has no readable text)"}
  }
  override fun onInterrupt(){}
