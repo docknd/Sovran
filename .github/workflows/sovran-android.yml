@@ -20,8 +20,10 @@ jobs:
         with: {distribution: temurin, java-version: '17'}
       - name: Install SDK
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" || yes | sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.13'}
       - name: Test and build
-        run: ./gradlew -p sovran-app testDebugUnitTest assembleDebug --stacktrace
+        run: gradle -p sovran-app testDebugUnitTest assembleDebug --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: Sovran-debug-apk
