@@ -10,7 +10,7 @@ import java.net.Socket
  *  implemented yet — EXECUTE_APP_FUNCTIONS is system-only, so that path needs a paired
  *  ADB session; this screen proves discovery and guides setup, nothing more. */
 object AdbDiscovery{
- suspend fun discover(ctx:Context,timeoutMs:Long=6000):List<String>=withContext(Dispatchers.Main){
+ suspend fun discover(ctx:Context,timeoutMs:Long=6000):List<String> = withContext(Dispatchers.Main){
   val found=mutableListOf<String>()
   val nsd=ctx.getSystemService(NsdManager::class.java)?:return@withContext listOf("mDNS unavailable on this device")
   val listener=object:NsdManager.DiscoveryListener{
