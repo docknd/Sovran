@@ -11,7 +11,10 @@ import java.util.Locale
 class VoiceEngine(private val ctx:Context){
  private var sr:SpeechRecognizer?=null; private var tts:TextToSpeech?=null
  @Volatile var listening=false; @Volatile var wakeOn=false
- fun speak(text:String){if(tts==null){tts=TextToSpeech(ctx){if(it==TextToSpeech.SUCCESS){tts?.language=Locale.UK;tts?.speak(text,TextToSpeech.QUEUE_FLUSH,null,"sovran")}}}else tts?.speak(text,TextToSpeech.QUEUE_FLUSH,null,"sovran")}
+ @Volatile var wakeDetections=0; private var backoffMs=1000L
+ private val handler=android.os.Handler(android.os.Looper.getMainLooper())
+ @Volatile private var speakingUntil=0L
+ fun speak(text:String){speakingUntil=System.currentTimeMillis()+1200+text.length*70L;if(tts==null){tts=TextToSpeech(ctx){if(it==TextToSpeech.SUCCESS){tts?.language=Locale.UK;tts?.speak(text,TextToSpeech.QUEUE_FLUSH,null,"sovran")}}}else tts?.speak(text,TextToSpeech.QUEUE_FLUSH,null,"sovran")}
  fun stopSpeak(){tts?.stop()}
  fun listen(onPartial:(String)->Unit,onFinal:(String)->Unit,onError:(String)->Unit){
   stop(); if(!SpeechRecognizer.isRecognitionAvailable(ctx)){onError("Speech recognition not available on this device");return}
@@ -34,11 +37,27 @@ class VoiceEngine(private val ctx:Context){
   sr?.startListening(i)
  }
  // Experimental wake: recogniser-based, honestly NOT a true always-on keyword spotter yet.
+ // Reliability hardening: exponential backoff (no error-10 hammering), auto-off after
+ // 5 quiet minutes, never listens while Sovran itself is speaking, detection counter
+ // for calibration. True sherpa-onnx KWS remains yellow until a static AAR is verified.
  fun startWake(onWake:()->Unit,onStatus:(String)->Unit){
-  wakeOn=true;onStatus("Wake ON (experimental recogniser-based — say 'Hey Sovran'. Not a true keyword spotter yet; keep app open.)")
-  fun loop(){if(!wakeOn)return;listen({},{t->if(t.lowercase().contains("sovran")){wakeOn=false;speak("Yes?");onWake()}else loop()},{onStatus(it);if(wakeOn)loop()})}
+  wakeOn=true;backoffMs=1000L
+  onStatus("Wake ARMED (experimental recogniser-based — say 'Hey Sovran'. Auto-off in 5 min. Not a true keyword spotter yet; keep app open.)")
+  handler.postDelayed({if(wakeOn){stopWake();onStatus("Wake auto-off after 5 quiet minutes — tap Hey Sovran to re-arm")}},5*60*1000L)
+  fun loop(){
+   if(!wakeOn)return
+   val wait=maxOf(0L,speakingUntil-System.currentTimeMillis())
+   if(wait>0){handler.postDelayed({loop()},wait);return}
+   listen({},{t->
+     backoffMs=1000L
+     if(t.lowercase().contains("sovran")){wakeDetections++;wakeOn=false;speak("Yes?");onWake()}
+     else handler.postDelayed({loop()},400)
+    },{err->
+     onStatus("$err — wake retrying in ${backoffMs/1000}s (detections so far: $wakeDetections)")
+     if(wakeOn){handler.postDelayed({loop()},backoffMs);backoffMs=minOf(backoffMs*2,30000L)}
+    })}
   loop()
  }
- fun stopWake(){wakeOn=false;stop()}
+ fun stopWake(){wakeOn=false;handler.removeCallbacksAndMessages(null);stop()}
  fun stop(){listening=false;runCatching{sr?.stopListening()};runCatching{sr?.destroy()};sr=null}
 }
