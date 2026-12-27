@@ -21,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.*
@@ -34,13 +35,13 @@ class MainActivity:ComponentActivity(){
 @Composable fun SovranApp(){
  val ctx=LocalContext.current;val scope=rememberCoroutineScope();val voice=remember{VoiceEngine(ctx)}
  var tab by remember{mutableStateOf("Chat")};var input by remember{mutableStateOf("")}
- var status by remember{mutableStateOf("Sovran v0.2.0 — device proof pending")}
+ var status by remember{mutableStateOf("Sovran v0.2.1 — device proof pending")}
  var providerKind by remember{mutableStateOf("On-device")}
  val messages=remember{mutableStateListOf(ChatMessage("assistant","Sovran v0.2. Import a GGUF/LiteRT model in Models, or use Ollama/cloud. Press 🎙 to talk."))}
  var models by remember{mutableStateOf(ModelStore.list(ctx))}
  var modelStatus by remember{mutableStateOf("Selected: "+(ModelStore.selected(ctx)?.name?:"none"))}
- var hf by remember{mutableStateOf("")};var hfToken by remember{mutableStateOf("")}
- var cloudKey by remember{mutableStateOf(ctx.getSharedPreferences("sovran",0).getString("cloudKey","")?:"")}
+ var hf by remember{mutableStateOf("")};var hfToken by remember{mutableStateOf(Vault.get(ctx,"hfToken"))}
+ var cloudKey by remember{mutableStateOf(Vault.migrate(ctx,"cloudKey","cloudKey"))}
  var ollamaUrl by remember{mutableStateOf("http://127.0.0.1:11434")}
  var memory by remember{mutableStateOf<List<MemoryItem>>(emptyList())}
  var audit by remember{mutableStateOf<List<AuditItem>>(emptyList())}
@@ -105,14 +106,14 @@ class MainActivity:ComponentActivity(){
    Button(onClick={picker.launch(arrayOf("*/*"))}){Text("Import model file (.gguf / .litertlm)")}
    Spacer(Modifier.height(8.dp))
    OutlinedTextField(hf,{hf=it},Modifier.fillMaxWidth(),label={Text("Hugging Face link or owner/repo")})
-   OutlinedTextField(hfToken,{hfToken=it},Modifier.fillMaxWidth(),label={Text("HF token (only if gated, optional)")})
+   OutlinedTextField(hfToken,{hfToken=it;Vault.put(ctx,"hfToken",it)},Modifier.fillMaxWidth(),label={Text("HF token (Keystore-encrypted, only if gated)")},visualTransformation=PasswordVisualTransformation())
    Button(onClick={scope.launch{modelStatus="Resolving Hugging Face…";runCatching{withContext(Dispatchers.IO){ModelStore.download(ctx,hf,hfToken){s->scope.launch{modelStatus=s}}}}.onSuccess{refresh();modelStatus="Downloaded & selected: ${it.name}. Chat > Send to test."}.onFailure{modelStatus="HF failed: ${it.message}"}}}){Text("Download & use")}
    Spacer(Modifier.height(8.dp));Text("Installed models (tap Use):")}
    items(models){m->Row{Text("${m.engine} • ${m.name} • ${m.sizeMb} MB",Modifier.weight(1f))
     Button(onClick={ModelStore.select(ctx,m);refresh()}){Text("Use")}
     Button(onClick={ModelStore.delete(ctx,m);refresh()}){Text("Delete")}}}
    item{Spacer(Modifier.height(8.dp));Text("Cloud / Ollama keys")
-   OutlinedTextField(cloudKey,{cloudKey=it;ctx.getSharedPreferences("sovran",0).edit().putString("cloudKey",it).apply()},Modifier.fillMaxWidth(),label={Text("Cloud API key (stored on device only)")})
+   OutlinedTextField(cloudKey,{cloudKey=it;Vault.put(ctx,"cloudKey",it)},Modifier.fillMaxWidth(),label={Text("Cloud API key (Keystore-encrypted)")},visualTransformation=PasswordVisualTransformation())
    OutlinedTextField(ollamaUrl,{ollamaUrl=it},Modifier.fillMaxWidth(),label={Text("Ollama URL")})
    Text("Small tiers: 0.5B default for ordinary phones, 1.5B balanced, large only 8 GB+ RAM with warning. No model bundled.",style=MaterialTheme.typography.bodySmall)}}
   "Browser"->BrowserTab{status=it}
@@ -140,9 +141,9 @@ class MainActivity:ComponentActivity(){
    Spacer(Modifier.height(8.dp));Text("Calls: prepare-only. Sandbox (Linux/PRoot): grey, not in v0.2 — GPL/size decision pending.")
    Button(onClick={pendingApproval="call (dialler will open, you press call)"}){Text("Prepare a call…")}}}
   else->LazyColumn(Modifier.weight(1f)){item{
-   Text("Status / self-test v0.2.0",style=MaterialTheme.typography.titleLarge)
+   Text("Status / self-test v0.2.1",style=MaterialTheme.typography.titleLarge)
    Text("🟢 CI/source: GGUF+LiteRT engines wired, import copy/validate/SHA, HF download, press-speak single mic owner, UK TTS, visible browser, memory+audit, capsule overlay, accessibility read (scrubbed), safety gates, instant commands")
-   Text("🟡 Yellow: wake is experimental recogniser-based (not true keyword spotter); app-control tap/type not yet; ADB scaffolding only; cloud key in app prefs (Keystore next)")
+   Text("🟡 Yellow: wake is experimental recogniser-based (not true keyword spotter); app-control tap/type not yet; ADB scaffolding only; cloud/HF keys Keystore-encrypted")
    Text("⚪ Grey: calls answering, Linux sandbox, Persona Vault, true sherpa KWS, AppFunctions execution")
    Text("Tap test: 1 Models>Import .gguf 2 Chat>Send 'hello' 3 🎙 Speak 4 Browser>open site 5 Control>Capsule 6 Memory>save")
    Text("RAM: ${(ctx.getSystemService(ActivityManager::class.java)?.let{val mi=ActivityManager.MemoryInfo();it.getMemoryInfo(mi);mi.totalMem/1048576}?:0)} MB total")
