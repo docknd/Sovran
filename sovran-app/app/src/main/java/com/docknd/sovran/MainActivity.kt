@@ -37,9 +37,9 @@ class MainActivity:ComponentActivity(){
 @Composable fun SovranApp(){
  val ctx=LocalContext.current;val scope=rememberCoroutineScope();val voice=remember{VoiceEngine(ctx)}
  var tab by remember{mutableStateOf("Chat")};var input by remember{mutableStateOf("")}
- var status by remember{mutableStateOf("Sovran v0.3.0 — device proof pending")}
+ var status by remember{mutableStateOf("Sovran v0.3.1.1 — device proof pending")}
  var providerKind by remember{mutableStateOf("On-device")}
- val messages=remember{mutableStateListOf(ChatMessage("assistant","Sovran v0.3. Import a GGUF/LiteRT model in Models, or use Ollama/cloud. Press 🎙 to talk."))}
+ val messages=remember{mutableStateListOf(ChatMessage("assistant","Sovran v0.3.1. Import a GGUF/LiteRT model in Models, or use Ollama/cloud. Press 🎙 to talk."))}
  var models by remember{mutableStateOf(ModelStore.list(ctx))}
  var modelStatus by remember{mutableStateOf("Selected: "+(ModelStore.selected(ctx)?.name?:"none"))}
  var hf by remember{mutableStateOf("")};var hfToken by remember{mutableStateOf(Vault.get(ctx,"hfToken"))}
@@ -146,8 +146,8 @@ class MainActivity:ComponentActivity(){
     Button(onClick={pendingControl="Scroll up in ${ScreenState.pkg}" to {ScreenState.service?.scroll(false)?:"Accessibility not enabled"}}){Text("Scroll ↑")}}
    elements.forEach{el->Row(Modifier.fillMaxWidth()){
     Text("${if(el.editable)"✎" else "👆"} ${el.label}${if(el.password)" (password — refused)" else ""}",Modifier.weight(1f))
-    if(el.clickable)Button(onClick={pendingControl="Tap '${el.label}' in ${ScreenState.pkg}" to {ScreenState.service?.tapElement(el.id)?:"Accessibility not enabled"}}){Text("Tap…")}
-    if(el.editable&&!el.password)Button(onClick={pendingControl="Type ${typeText.length} chars into '${el.label}'" to {ScreenState.service?.typeInto(el.id,typeText)?:"Accessibility not enabled"}}){Text("Type…")}}}
+    if(el.clickable)Button(onClick={pendingControl="Tap '${el.label}' in ${ScreenState.pkg}" to {ScreenState.service?.tapElement(el.id,el.label)?:"Accessibility not enabled"}}){Text("Tap…")}
+    if(el.editable&&!el.password)Button(onClick={pendingControl="Type ${typeText.length} chars into '${el.label}'" to {ScreenState.service?.typeInto(el.id,typeText,el.label)?:"Accessibility not enabled"}}){Text("Type…")}}}
    Spacer(Modifier.height(8.dp));Text("Wireless ADB: discovery only — pairing/AppFunctions execution not yet implemented (EXECUTE_APP_FUNCTIONS is system-only).")
    var adb by remember{mutableStateOf("Not checked")}
    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
@@ -158,7 +158,7 @@ class MainActivity:ComponentActivity(){
    Button(onClick={pendingApproval="call (dialler will open, you press call)"}){Text("Prepare a call…")}}}
   "Vault"->VaultTab{status=it}
   else->LazyColumn(Modifier.weight(1f)){item{
-   Text("Status / self-test v0.3.0",style=MaterialTheme.typography.titleLarge)
+   Text("Status / self-test v0.3.1",style=MaterialTheme.typography.titleLarge)
    Text("🟢 CI/source: GGUF+LiteRT engines wired, import/HF, press-speak single mic owner, UK TTS, visible browser, memory+audit, capsule, gated app-control tap/type/scroll (approval each time, sensitive refused), Persona Vault (Keystore, reveal-only passwords), Wireless ADB mDNS discovery, safety gates")
    Text("🟡 Yellow: wake experimental recogniser-based with backoff/auto-off (not true sherpa keyword spotter); ADB pairing/AppFunctions execution not yet; calls prepare-only")
    Text("⚪ Grey: call answering, Linux sandbox, true sherpa KWS")
@@ -211,9 +211,17 @@ class MainActivity:ComponentActivity(){
    Text("${p.site} • ${p.displayName}",style=MaterialTheme.typography.titleMedium)
    Text(if(p.alias.isBlank())"Alias: (none yet — add an alias you control)" else "Alias: ${p.alias}")
    Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
-    Button(onClick={val cm=ctx.getSystemService(ClipboardManager::class.java);cm.setPrimaryClip(ClipData.newPlainText("alias",p.alias));onStatus("Alias copied")}){Text("Copy alias")}
+    Button(onClick={copySensitive(ctx,"alias",p.alias);onStatus("Alias copied")}){Text("Copy alias")}
+    Button(onClick={copySensitive(ctx,"password",p.password);onStatus("Password copied — clear clipboard after pasting")}){Text("Copy password")}
     Button(onClick={revealed=if(revealed==p.site)null else p.site}){Text(if(revealed==p.site)"Hide" else "Reveal password")}
     Button(onClick={PersonaStore.delete(ctx,p.site);personas=PersonaStore.list(ctx);onStatus("Persona deleted: ${p.site}")}){Text("Delete")}}
    if(revealed==p.site)Text("Password: ${p.password}  (copy it yourself; Sovran never auto-fills passwords)")}}
  }
+}
+
+fun copySensitive(ctx:Context,label:String,value:String){
+ val cm=ctx.getSystemService(ClipboardManager::class.java)
+ val clip=ClipData.newPlainText(label,value)
+ if(Build.VERSION.SDK_INT>=33)clip.description.extras=PersistableBundle().apply{putBoolean("android.content.extra.IS_SENSITIVE",true)}
+ cm.setPrimaryClip(clip)
 }
