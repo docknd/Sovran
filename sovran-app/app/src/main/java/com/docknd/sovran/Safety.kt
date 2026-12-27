@@ -29,7 +29,7 @@ object SensitiveAppPolicy{
   "santander","halifax","nationwide","trading","brokerage","investment","investments")
  fun checkPackage(pkg:String):Gate{
   val p=pkg.trim().lowercase()
-  if(p.isBlank()||!Regex("^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$").matches(p))return Gate.REFUSE
+  if(p.isBlank()||!Regex("^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$").matches(p))return Gate.REFUSE
   if(p in exact)return Gate.REFUSE
   val segments=p.split('.','_','-').filter{it.isNotBlank()}
   if(segments.any{it in segmentTokens})return Gate.REFUSE
