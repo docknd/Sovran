@@ -1,7 +1,7 @@
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id("org.jetbrains.kotlin.plugin.compose"); id("com.google.devtools.ksp") }
 android {
  namespace="com.docknd.sovran"; compileSdk=36
- defaultConfig { applicationId="com.docknd.sovran"; minSdk=26; targetSdk=36; versionCode=1; versionName="0.1.0"
+ defaultConfig { applicationId="com.docknd.sovran"; minSdk=26; targetSdk=36; versionCode=2; versionName="0.2.0"
    ndk { abiFilters += "arm64-v8a" } }
  buildTypes { release { isMinifyEnabled=false } }
  compileOptions { sourceCompatibility=JavaVersion.VERSION_17; targetCompatibility=JavaVersion.VERSION_17 }
@@ -14,6 +14,9 @@ dependencies {
  implementation(bom); implementation("androidx.compose.ui:ui"); implementation("androidx.compose.material3:material3")
  implementation("androidx.activity:activity-compose:1.9.3"); implementation("androidx.core:core-ktx:1.15.0")
  implementation("androidx.room:room-runtime:2.6.1"); implementation("androidx.room:room-ktx:2.6.1")
+ implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+ implementation("com.llamatik:library:1.10.1")
+ implementation("com.google.ai.edge.litertlm:litertlm-android:0.16.1")
  ksp("androidx.room:room-compiler:2.6.1")
  testImplementation("junit:junit:4.13.2")
 }
