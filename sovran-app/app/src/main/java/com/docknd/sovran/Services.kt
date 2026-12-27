@@ -34,7 +34,7 @@ class CapsuleService:Service(){
 data class ScreenElement(val id:Int,val label:String,val clickable:Boolean,val editable:Boolean,val password:Boolean)
 object ScreenState{
  @Volatile var text="Accessibility not enabled yet"; @Volatile var pkg=""
- @Volatile var elements:List<ScreenElement>=emptyList()
+ @Volatile var elements:List<ScreenElement> = emptyList()
  @Volatile var service:SovranAccessibilityService?=null
 }
 class SovranAccessibilityService:AccessibilityService(){
