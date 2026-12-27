@@ -16,6 +16,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -35,9 +37,9 @@ class MainActivity:ComponentActivity(){
 @Composable fun SovranApp(){
  val ctx=LocalContext.current;val scope=rememberCoroutineScope();val voice=remember{VoiceEngine(ctx)}
  var tab by remember{mutableStateOf("Chat")};var input by remember{mutableStateOf("")}
- var status by remember{mutableStateOf("Sovran v0.2.1 — device proof pending")}
+ var status by remember{mutableStateOf("Sovran v0.3.0 — device proof pending")}
  var providerKind by remember{mutableStateOf("On-device")}
- val messages=remember{mutableStateListOf(ChatMessage("assistant","Sovran v0.2. Import a GGUF/LiteRT model in Models, or use Ollama/cloud. Press 🎙 to talk."))}
+ val messages=remember{mutableStateListOf(ChatMessage("assistant","Sovran v0.3. Import a GGUF/LiteRT model in Models, or use Ollama/cloud. Press 🎙 to talk."))}
  var models by remember{mutableStateOf(ModelStore.list(ctx))}
  var modelStatus by remember{mutableStateOf("Selected: "+(ModelStore.selected(ctx)?.name?:"none"))}
  var hf by remember{mutableStateOf("")};var hfToken by remember{mutableStateOf(Vault.get(ctx,"hfToken"))}
@@ -47,6 +49,7 @@ class MainActivity:ComponentActivity(){
  var audit by remember{mutableStateOf<List<AuditItem>>(emptyList())}
  var memInput by remember{mutableStateOf("")}
  var pendingApproval by remember{mutableStateOf<String?>(null)}
+ var pendingControl by remember{mutableStateOf<Pair<String,()->String>?>(null)}
  fun refresh(){models=ModelStore.list(ctx);modelStatus="Selected: "+(ModelStore.selected(ctx)?.name?:"none")}
  fun send(qRaw:String){
   val q=qRaw.trim();if(q.isEmpty())return
@@ -84,8 +87,8 @@ class MainActivity:ComponentActivity(){
  MaterialTheme{Surface(Modifier.fillMaxSize()){Column(Modifier.fillMaxSize().padding(14.dp)){
   Text("◉ Sovran",style=MaterialTheme.typography.headlineLarge)
   Text(status,style=MaterialTheme.typography.bodySmall)
-  Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
-   listOf("Chat","Models","Browser","Memory","Control","Status").forEach{t->Button(onClick={tab=t;if(t=="Memory")scope.launch{memory=SovranDb.create(ctx).memory().all();audit=SovranDb.create(ctx).audit().all()}},Modifier.weight(1f),contentPadding=PaddingValues(2.dp)){Text(t,style=MaterialTheme.typography.labelSmall)}}}
+  Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+   listOf("Chat","Models","Browser","Memory","Control","Vault","Status").forEach{t->Button(onClick={tab=t;if(t=="Memory")scope.launch{memory=SovranDb.create(ctx).memory().all();audit=SovranDb.create(ctx).audit().all()}},contentPadding=PaddingValues(horizontal=10.dp,vertical=2.dp)){Text(t,style=MaterialTheme.typography.labelSmall)}}}
   Spacer(Modifier.height(8.dp))
   when(tab){
   "Chat"->{
@@ -132,28 +135,46 @@ class MainActivity:ComponentActivity(){
    Button(onClick={if(Settings.canDrawOverlays(ctx)){ctx.startService(Intent(ctx,CapsuleService::class.java));status="Capsule overlay on — long-press it to remove"}else{ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,Uri.parse("package:${ctx.packageName}")));status="Allow 'display over other apps', then tap Capsule again"}}){Text("Capsule overlay")}
    Button(onClick={ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));status="Enable Sovran app control in Accessibility, then return"}){Text("Enable app control (Accessibility)")}
    var screen by remember{mutableStateOf(ScreenState.text)}
-   Button(onClick={screen="App: ${ScreenState.pkg}\n${ScreenState.text}"}){Text("Read screen (scrubbed)")}
+   var elements by remember{mutableStateOf(ScreenState.elements)}
+   var typeText by remember{mutableStateOf("")}
+   Button(onClick={screen="App: ${ScreenState.pkg}\n${ScreenState.text}";elements=ScreenState.elements}){Text("Read screen (scrubbed)")}
    Text(screen)
-   Spacer(Modifier.height(8.dp));Text("Wireless ADB / AppFunctions: scaffolding only in v0.2 — not claimed working.")
+   Text("Controls on screen (every tap/type needs your approval; sensitive apps/passwords refused):",style=MaterialTheme.typography.titleMedium)
+   OutlinedTextField(typeText,{typeText=it},Modifier.fillMaxWidth(),label={Text("Text to type into a field below")})
+   Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+    Button(onClick={pendingControl="Scroll down in ${ScreenState.pkg}" to {ScreenState.service?.scroll(true)?:"Accessibility not enabled"}}){Text("Scroll ↓")}
+    Button(onClick={pendingControl="Scroll up in ${ScreenState.pkg}" to {ScreenState.service?.scroll(false)?:"Accessibility not enabled"}}){Text("Scroll ↑")}}
+   elements.forEach{el->Row(Modifier.fillMaxWidth()){
+    Text("${if(el.editable)"✎" else "👆"} ${el.label}${if(el.password)" (password — refused)" else ""}",Modifier.weight(1f))
+    if(el.clickable)Button(onClick={pendingControl="Tap '${el.label}' in ${ScreenState.pkg}" to {ScreenState.service?.tapElement(el.id)?:"Accessibility not enabled"}}){Text("Tap…")}
+    if(el.editable&&!el.password)Button(onClick={pendingControl="Type ${typeText.length} chars into '${el.label}'" to {ScreenState.service?.typeInto(el.id,typeText)?:"Accessibility not enabled"}}){Text("Type…")}}}
+   Spacer(Modifier.height(8.dp));Text("Wireless ADB: discovery only — pairing/AppFunctions execution not yet implemented (EXECUTE_APP_FUNCTIONS is system-only).")
    var adb by remember{mutableStateOf("Not checked")}
-   Button(onClick={scope.launch{adb=withContext(Dispatchers.IO){runCatching{Socket("127.0.0.1",5555).use{"ADB port 5555 reachable (pairing/AppFunctions not yet implemented)"}}.getOrElse{"ADB loopback not reachable: ${it.message}. Enable Wireless debugging to test."}}}}){Text("Check ADB loopback")}
+   Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+    Button(onClick={scope.launch{adb="Discovering on your Wi-Fi (6s)…";val found=AdbDiscovery.discover(ctx);adb=if(found.isEmpty())"No Wireless ADB service found. Enable Developer options > Wireless debugging, same Wi-Fi, then Discover again." else "Found:\n"+found.joinToString("\n")+"\nNext step (not yet in app): pair with the 6-digit code."}}){Text("Discover ADB")}
+    Button(onClick={scope.launch{adb=AdbDiscovery.loopback()}}){Text("Check loopback")}}
    Text(adb)
-   Spacer(Modifier.height(8.dp));Text("Calls: prepare-only. Sandbox (Linux/PRoot): grey, not in v0.2 — GPL/size decision pending.")
+   Spacer(Modifier.height(8.dp));Text("Calls: prepare-only. Sandbox (Linux/PRoot): grey, not in v0.3 — GPL/size decision pending.")
    Button(onClick={pendingApproval="call (dialler will open, you press call)"}){Text("Prepare a call…")}}}
+  "Vault"->VaultTab{status=it}
   else->LazyColumn(Modifier.weight(1f)){item{
-   Text("Status / self-test v0.2.1",style=MaterialTheme.typography.titleLarge)
-   Text("🟢 CI/source: GGUF+LiteRT engines wired, import copy/validate/SHA, HF download, press-speak single mic owner, UK TTS, visible browser, memory+audit, capsule overlay, accessibility read (scrubbed), safety gates, instant commands")
-   Text("🟡 Yellow: wake is experimental recogniser-based (not true keyword spotter); app-control tap/type not yet; ADB scaffolding only; cloud/HF keys Keystore-encrypted")
-   Text("⚪ Grey: calls answering, Linux sandbox, Persona Vault, true sherpa KWS, AppFunctions execution")
-   Text("Tap test: 1 Models>Import .gguf 2 Chat>Send 'hello' 3 🎙 Speak 4 Browser>open site 5 Control>Capsule 6 Memory>save")
+   Text("Status / self-test v0.3.0",style=MaterialTheme.typography.titleLarge)
+   Text("🟢 CI/source: GGUF+LiteRT engines wired, import/HF, press-speak single mic owner, UK TTS, visible browser, memory+audit, capsule, gated app-control tap/type/scroll (approval each time, sensitive refused), Persona Vault (Keystore, reveal-only passwords), Wireless ADB mDNS discovery, safety gates")
+   Text("🟡 Yellow: wake experimental recogniser-based with backoff/auto-off (not true sherpa keyword spotter); ADB pairing/AppFunctions execution not yet; calls prepare-only")
+   Text("⚪ Grey: call answering, Linux sandbox, true sherpa KWS")
+   Text("Tap test: 1 Models>Import .gguf 2 Chat>Send 'hello' 3 🎙 Speak 4 Control>Read screen>Tap…>Approve 5 Vault>create persona 6 Control>Discover ADB")
    Text("RAM: ${(ctx.getSystemService(ActivityManager::class.java)?.let{val mi=ActivityManager.MemoryInfo();it.getMemoryInfo(mi);mi.totalMem/1048576}?:0)} MB total")
   }}}
  }}}
  pendingApproval?.let{q->AlertDialog(onDismissRequest={pendingApproval=null},title={Text("Approve?")},text={Text("Sovran will: $q\nSend/buy/post/delete/call always need your approval.")},
   confirmButton={Button(onClick={pendingApproval=null;scope.launch{Audit.log(ctx,q,"APPROVED")}
    if(q.startsWith("call"))ctx.startActivity(Intent(Intent.ACTION_DIAL))
-   else{messages.add(ChatMessage("user",q));messages.add(ChatMessage("assistant","Approved and logged. Executing gated actions in other apps is yellow in v0.2 — Sovran prepared it, you complete the final tap."))}}){Text("Approve")}},
+   else{messages.add(ChatMessage("user",q));messages.add(ChatMessage("assistant","Approved and logged. Executing gated actions in other apps is yellow in v0.3 — Sovran prepared it, you complete the final tap."))}}){Text("Approve")}},
   dismissButton={Button(onClick={pendingApproval=null;scope.launch{Audit.log(ctx,q,"DENIED")}}){Text("Cancel")}}) }
+ pendingControl?.let{(label,action)->AlertDialog(onDismissRequest={pendingControl=null},title={Text("Approve control?")},
+  text={Text("Sovran will: $label\nSensitive apps and password fields are always refused. STOP: leave this dialog / disable Accessibility.")},
+  confirmButton={Button(onClick={pendingControl=null;val r=action();status=r;scope.launch{Audit.log(ctx,label,"CONTROL:$r")}}){Text("Approve")}},
+  dismissButton={Button(onClick={pendingControl=null;scope.launch{Audit.log(ctx,label,"CONTROL:DENIED")}}){Text("Cancel")}}) }
 }
 @Composable fun BrowserTab(onStatus:(String)->Unit){
  var url by remember{mutableStateOf("https://example.com")};var pageText by remember{mutableStateOf("")};var takeover by remember{mutableStateOf(false)}
@@ -169,5 +190,30 @@ class MainActivity:ComponentActivity(){
    Button(onClick={webRef.value?.evaluateJavascript("(function(){return document.title+'\\n'+document.body.innerText.slice(0,3000)})()"){v->pageText=scrub(v?.trim('"')?.replace("\\n","\n")?:"")};onStatus("Page read (scrubbed)")}){Text("Read page")}}
   AndroidView(factory={c->WebView(c).apply{settings.javaScriptEnabled=true;webViewClient=WebViewClient();loadUrl(url);webRef.value=this}},Modifier.weight(1f).fillMaxWidth())
   if(pageText.isNotBlank())Text(pageText.take(1200),style=MaterialTheme.typography.bodySmall)
+ }
+}
+
+@Composable fun VaultTab(onStatus:(String)->Unit){
+ val ctx=LocalContext.current;val scope=rememberCoroutineScope()
+ var site by remember{mutableStateOf("")};var alias by remember{mutableStateOf("")}
+ var personas by remember{mutableStateOf(PersonaStore.list(ctx))}
+ var revealed by remember{mutableStateOf<String?>(null)}
+ LazyColumn(Modifier.fillMaxSize()){
+  item{Text("Persona Vault",style=MaterialTheme.typography.titleLarge)
+  Text("Per-site alias identity so websites never get your real details. Sovran generates the name + strong password on-device and stores them Keystore-encrypted. It cannot invent a working email — paste an alias you control (alias service / catch-all domain), or leave blank and add it later. Passwords are reveal/copy only, never auto-filled. Banking/payment/password sites are refused.")
+  OutlinedTextField(site,{site=it},Modifier.fillMaxWidth(),label={Text("Site (e.g. example.com)")})
+  OutlinedTextField(alias,{alias=it},Modifier.fillMaxWidth(),label={Text("Email alias you control (optional)")})
+  Button(onClick={PersonaStore.create(ctx,site,alias)
+   .onSuccess{personas=PersonaStore.list(ctx);onStatus("Persona created for ${it.site}");scope.launch{Audit.log(ctx,"persona create ${it.site}","ALLOW"))}}
+   .onFailure{onStatus(it.message?:"Persona failed")}}){Text("Create persona")}
+  Spacer(Modifier.height(8.dp));Text("Your personas:")}
+  items(personas){p->Column(Modifier.padding(vertical=6.dp)){
+   Text("${p.site} • ${p.displayName}",style=MaterialTheme.typography.titleMedium)
+   Text(if(p.alias.isBlank())"Alias: (none yet — add an alias you control)" else "Alias: ${p.alias}")
+   Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
+    Button(onClick={val cm=ctx.getSystemService(ClipboardManager::class.java);cm.setPrimaryClip(ClipData.newPlainText("alias",p.alias));onStatus("Alias copied")}){Text("Copy alias")}
+    Button(onClick={revealed=if(revealed==p.site)null else p.site}){Text(if(revealed==p.site)"Hide" else "Reveal password")}
+    Button(onClick={PersonaStore.delete(ctx,p.site);personas=PersonaStore.list(ctx);onStatus("Persona deleted: ${p.site}")}){Text("Delete")}}
+   if(revealed==p.site)Text("Password: ${p.password}  (copy it yourself; Sovran never auto-fills passwords)")}}
  }
 }
