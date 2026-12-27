@@ -1,5 +1,5 @@
-# Sovran Sprint 1 status
-Green (CI/source): capsule/chat UI, ModelProvider interface (cloud OpenAI-compatible + Ollama), foreground service, ACCESS_LOCAL_NETWORK declaration, Room DB with PRAGMA recursive_triggers=ON, safety gate rules, 16 KB packaging settings.
-Yellow (partial): model import picker shows chosen file only; GGUF/LiteRT-LM/Hugging Face engines are labelled placeholders; sherpa-onnx static AAR planned, not bundled; Wireless ADB/AppFunctions planned.
-Grey (not yet): wake word, on-device inference, app control, calls, sandbox.
-Device proof: pending — CI green is not device proof.
+# Sovran v0.2.0 status
+Green (CI/source): GGUF (llama.cpp/Llamatik) + LiteRT-LM engines, model import copy/validate/SHA, Hugging Face download, press-speak single mic owner + UK TTS, visible browser with takeover/read, memory+audit (Room recursive_triggers), capsule overlay, accessibility screen read scrubbed, safety gates, instant commands, foreground presence.
+Yellow: wake experimental recogniser-based not true KWS; app-control tap/type pending; Wireless ADB/AppFunctions scaffolding; cloud key app prefs.
+Grey: call answering, Linux sandbox, Persona Vault, sherpa KWS.
+Device proof pending.
