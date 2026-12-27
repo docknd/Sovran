@@ -5,7 +5,7 @@ on:
     branches: [feat/sovran-sprint1]
     paths: ['sovran-app/**','.github/workflows/sovran-android.yml']
 permissions:
-  contents: write
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -22,9 +22,22 @@ jobs:
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" || yes | sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - uses: gradle/actions/setup-gradle@v4
         with: {gradle-version: '8.13'}
-      - name: Test and build
-        run: gradle -p sovran-app testDebugUnitTest lintDebug assembleDebug --stacktrace
+      - name: Unit tests
+        run: gradle -p sovran-app testDebugUnitTest --stacktrace
+      - name: Lint
+        run: gradle -p sovran-app lintDebug --stacktrace
+      - name: Assemble debug APK
+        run: gradle -p sovran-app assembleDebug --stacktrace
+      - name: Generate and verify APK SHA-256
+        working-directory: sovran-app/app/build/outputs/apk/debug
+        run: |
+          sha256sum app-debug.apk > app-debug.apk.sha256
+          sha256sum --check app-debug.apk.sha256
+          ls -l app-debug.apk app-debug.apk.sha256
+          cat app-debug.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: Sovran-debug-apk
-          path: sovran-app/app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            sovran-app/app/build/outputs/apk/debug/app-debug.apk
+            sovran-app/app/build/outputs/apk/debug/app-debug.apk.sha256
